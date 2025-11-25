@@ -1,0 +1,91 @@
+# DISM + SFC Silent Repair Script for NinjaOne
+# Runs DISM first to repair component store, then SFC to repair system files
+
+# Set error handling
+$ErrorActionPreference = "Continue"
+
+# Log file path
+$logPath = "C:\Temp\WindowsRepair.log"
+$tempFolder = "C:\Temp"
+
+# Create temp folder if it doesn't exist
+if (!(Test-Path $tempFolder)) {
+    New-Item -ItemType Directory -Path $tempFolder -Force | Out-Null
+}
+
+# Function to write to log
+function Write-Log {
+    param($Message)
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    "$timestamp - $Message" | Out-File -FilePath $logPath -Append
+    Write-Host $Message
+}
+
+Write-Log "========== Windows Repair Started =========="
+Write-Log "Computer: $env:COMPUTERNAME"
+
+# ===== PHASE 1: DISM REPAIR =====
+Write-Log ""
+Write-Log "===== Starting DISM Repair ====="
+
+# Step 1: Check Health
+Write-Log "Running DISM CheckHealth..."
+$checkHealth = DISM /Online /Cleanup-Image /CheckHealth /NoRestart
+Write-Log "CheckHealth exit code: $LASTEXITCODE"
+
+# Step 2: Scan Health (more thorough)
+Write-Log "Running DISM ScanHealth..."
+$scanHealth = DISM /Online /Cleanup-Image /ScanHealth /NoRestart
+Write-Log "ScanHealth exit code: $LASTEXITCODE"
+
+# Step 3: Restore Health (repairs if needed)
+Write-Log "Running DISM RestoreHealth..."
+$restoreHealth = DISM /Online /Cleanup-Image /RestoreHealth /NoRestart
+$dismExitCode = $LASTEXITCODE
+Write-Log "RestoreHealth exit code: $dismExitCode"
+
+if ($dismExitCode -eq 0) {
+    Write-Log "DISM repair completed successfully!"
+} else {
+    Write-Log "WARNING: DISM completed with exit code: $dismExitCode"
+}
+
+# ===== PHASE 2: SFC REPAIR =====
+Write-Log ""
+Write-Log "===== Starting SFC Repair ====="
+Write-Log "Running SFC /scannow..."
+
+# Run SFC silently
+$sfcOutput = sfc /scannow
+$sfcExitCode = $LASTEXITCODE
+Write-Log "SFC exit code: $sfcExitCode"
+
+# Parse SFC results
+if ($sfcExitCode -eq 0) {
+    Write-Log "SFC completed successfully - no issues found or all issues repaired"
+} else {
+    Write-Log "WARNING: SFC completed with exit code: $sfcExitCode"
+}
+
+# ===== FINAL SUMMARY =====
+Write-Log ""
+Write-Log "===== Repair Summary ====="
+Write-Log "DISM Exit Code: $dismExitCode"
+Write-Log "SFC Exit Code: $sfcExitCode"
+
+# Check CBS log for SFC details
+$cbsLog = "C:\Windows\Logs\CBS\CBS.log"
+if (Test-Path $cbsLog) {
+    Write-Log "Full SFC details available in: $cbsLog"
+}
+
+Write-Log "========== Windows Repair Finished =========="
+
+# Return appropriate exit code
+if ($dismExitCode -eq 0 -and $sfcExitCode -eq 0) {
+    Write-Log "Overall Status: SUCCESS"
+    exit 0
+} else {
+    Write-Log "Overall Status: COMPLETED WITH WARNINGS (check log for details)"
+    exit 1
+}
